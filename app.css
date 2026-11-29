@@ -98,6 +98,8 @@ dialog::backdrop { background: rgba(0,0,0,.5); }
 .targets { display: grid; gap: 4px; margin-bottom: 8px; }
 .targets .button { width: 100%; }
 
+.progress { display: flex; align-items: center; gap: 10px; margin: 8px 0; }
+.progress progress { flex: 1; width: 100%; height: 12px; accent-color: var(--accent); }
 .results { margin-top: 12px; display: grid; gap: 10px; }
 .result { border: 1px solid var(--line); border-radius: 12px; padding: 12px; background: var(--field); }
 .result.error { border-color: var(--danger); }

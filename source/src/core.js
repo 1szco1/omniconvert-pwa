@@ -313,7 +313,7 @@ export async function download(url) {
 }
 
 // Make sure item.data exists (downloading when fetching is enabled), then fill hashes.
-export async function materialize(item, ctx) {
+export async function materialize(item, ctx, needHash = false) {
   if (!item.data && ctx.fetch && item.urls.length) {
     for (const u of item.urls) {
       let data;
@@ -333,8 +333,10 @@ export async function materialize(item, ctx) {
     }
   }
   if (!item.data) return false;
-  item.sha1 = item.sha1 || (await sha1(item.data));
-  item.sha512 = item.sha512 || (await sha512(item.data));
+  if (needHash) {
+    if (!item.sha1) item.sha1 = await sha1(item.data);
+    if (!item.sha512) item.sha512 = await sha512(item.data);
+  }
   item.size = item.size || item.data.length;
   return true;
 }
@@ -402,7 +404,7 @@ export async function writeMrpack(pack, ctx) {
   const files = [], overrides = [], skipped = [];
   for (const it of ordered(pack)) {
     if (!it.enabled) { skipped.push([it.path, "disabled (mrpack has no disabled state)"]); continue; }
-    if (it.urls.length && !(it.sha1 && it.sha512)) await materialize(it, ctx);
+    if (it.urls.length && !(it.sha1 && it.sha512)) await materialize(it, ctx, true);
     if (it.urls.length && it.sha1 && it.sha512) {
       const e = { path: it.path, hashes: { sha1: it.sha1, sha512: it.sha512 }, downloads: it.urls };
       if (it.size) e.fileSize = it.size;
@@ -448,7 +450,7 @@ export async function writeSkpack(pack, ctx) {
   for (const it of ordered(pack)) {
     if (!it.enabled && !(it.mr || it.cf)) { skipped.push([it.path, "disabled bundled file (cannot be represented)"]); continue; }
     if (it.mr && it.urls.length) {
-      if (!(it.sha1 && it.sha512)) await materialize(it, ctx);
+      if (!(it.sha1 && it.sha512)) await materialize(it, ctx, true);
       if (it.sha1 && it.sha512) {
         entries.push({ path: it.path, enabled: it.enabled, contentType: it.kind(), source: "modrinth",
           projectId: it.mr[0], versionId: it.mr[1], hashes: { sha1: it.sha1, sha512: it.sha512 },
@@ -525,7 +527,7 @@ export async function writePackwiz(pack, ctx) {
   const sorted = ordered(pack).sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   for (const it of sorted) {
     if (!it.enabled) { skipped.push([it.path, "disabled (packwiz enable state not mapped)"]); continue; }
-    if (it.urls.length && !(it.sha1 || it.sha512)) await materialize(it, ctx);
+    if (it.urls.length && !(it.sha1 || it.sha512)) await materialize(it, ctx, true);
     const linked = !!it.cf || (it.urls.length > 0 && !!(it.sha1 || it.sha512));
     if (linked) {
       const cut = it.path.lastIndexOf("/");
@@ -637,12 +639,14 @@ export function viewPack(pack, excluded) {
 }
 
 // ---------------------------------------------------------------- export
-export async function exportPack(pack, targetIds, { fetch: doFetch = false } = {}) {
+export async function exportPack(pack, targetIds, { fetch: doFetch = false, onProgress = null } = {}) {
   const ctx = new Ctx(doFetch);
   const base = `${slug(pack.name || "pack")}-${slug(pack.version || "1.0.0")}`;
   const results = [];
-  for (const id of targetIds) {
+  for (let i = 0; i < targetIds.length; i++) {
+    const id = targetIds[i];
     const t = TARGETS[id];
+    onProgress?.(i, targetIds.length, t.label);
     try {
       const r = await t.write(pack, ctx);
       results.push({
@@ -652,6 +656,7 @@ export async function exportPack(pack, targetIds, { fetch: doFetch = false } = {
     } catch (e) {
       results.push({ id, label: t.label, error: e.message });
     }
+    onProgress?.(i + 1, targetIds.length, t.label);
   }
   return { results, warnings: ctx.warnings };
 }

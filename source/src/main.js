@@ -37,11 +37,13 @@ const state = {
   urls: [],             // object URLs to revoke
   settings: loadSettings(),
   embeds: new Map(),    // original path -> bytes attached in place of a blocked link
+  enabled: new Map(),   // original path -> enabled override
   pathMap: new Map(),   // original path -> renamed path
   previewCache: new Map(),
   previewUrls: new Map(),
   iconUrl: null,
   pendingAttach: null,
+  retryBuild: false,
 };
 
 function saveSettings() {
@@ -88,6 +90,10 @@ async function doRefresh() {
       it.cf = null;
       it.mr = null;
     }
+  }
+  for (const [orig, enabled] of state.enabled) {
+    const it = pack.items.get(state.pathMap.get(orig) || orig);
+    if (it) it.enabled = enabled;
   }
   state.pack = pack;
   state.formats = formats;
@@ -158,7 +164,9 @@ function startOver() {
   state.excluded.clear();
   state.meta = {};
   state.embeds.clear();
+  state.enabled.clear();
   state.pathMap.clear();
+  state.retryBuild = false;
   state.previewCache.clear();
   for (const u of state.previewUrls.values()) URL.revokeObjectURL(u);
   state.previewUrls.clear();
@@ -237,6 +245,8 @@ function itemRow(it) {
   previewNodes.set(it.path, info);
   const actions = el("div", { class: "actions" },
     el("button", { class: "button", type: "button", onclick: () => renameItem(it) }, "Rename"),
+    el("button", { class: "button", type: "button", onclick: () => setEnabled(it.path, !it.enabled) },
+      it.enabled ? "Disable" : "Enable"),
     (it.urls.length || it.cf) && !it.data
       ? el("button", { class: "button", type: "button", onclick: () => attachFor(it.path) }, "Attach")
       : null);
@@ -258,7 +268,7 @@ function renderTree(items) {
   }
   const fill = (host, node) => {
     for (const [name, child] of node.folders) {
-      const d = el("details", { open: "" }, el("summary", {}, name + "/"));
+      const d = el("details", {}, el("summary", {}, name + "/"));
       const branch = el("div", { class: "branch" });
       fill(branch, child);
       d.append(branch);
@@ -272,7 +282,7 @@ function renderTree(items) {
 async function fillPreviews(items) {
   let n = 0;
   for (const it of items) {
-    if (n++ >= 60) break;
+    if (n++ >= 12) break;
     if (!it.data) continue;
     const node = previewNodes.get(it.path);
     if (!node) continue;
@@ -313,6 +323,17 @@ function renameItem(it) {
 function attachFor(path) {
   state.pendingAttach = path;
   $("attach-input").click();
+}
+
+async function setEnabled(path, enabled, retry = false) {
+  const it = state.pack?.items.get(path);
+  if (!it) return;
+  state.enabled.set(originalPath(path), enabled);
+  await refresh();
+  if (retry) {
+    state.retryBuild = false;
+    runExport();
+  }
 }
 
 function renderReview() {
@@ -400,9 +421,19 @@ async function runExport() {
   const btn = $("build");
   btn.disabled = true;
   btn.textContent = "Building…";
+  const bar = $("build-bar");
+  $("build-progress").hidden = false;
+  bar.max = ids.length;
+  bar.value = 0;
   try {
     const view = C.viewPack(state.pack, state.excluded);
-    const { results, warnings } = await C.exportPack(view, ids, { fetch: $("fetch").checked });
+    const { results, warnings } = await C.exportPack(view, ids, {
+      fetch: $("fetch").checked,
+      onProgress: (done, total, label) => {
+        bar.value = done;
+        $("build-progress-text").textContent = done < total ? `Building ${label} (${done + 1}/${total})…` : `Built ${total} format(s)`;
+      },
+    });
     const output = state.settings.output.trim();
     if (output) {
       const prefix = `${C.slug(state.pack.name || "pack")}-${C.slug(state.pack.version || "1.0.0")}-`;
@@ -410,10 +441,12 @@ async function runExport() {
     }
     state.results = results;
     renderResults(results, warnings);
-    toast("done");
+    const stuck = results.reduce((n, r) => n + (r.skipped?.length || 0), 0);
+    toast(stuck ? `${stuck} item(s) need a file attached; nothing was skipped` : "done", stuck ? "error" : "info");
   } catch (e) {
     toast(e.message, "error");
   } finally {
+    $("build-progress").hidden = true;
     btn.disabled = false;
     btn.textContent = "Build selected formats";
   }
@@ -424,6 +457,28 @@ function renderResults(results, warnings) {
   state.urls = [];
   const box = $("results");
   box.replaceChildren();
+  const blocked = new Map();
+  for (const r of results) {
+    for (const [path, why] of r.skipped || []) if (!blocked.has(path)) blocked.set(path, why);
+  }
+  if (blocked.size) {
+    const card = el("div", { class: "result error" },
+      el("strong", {}, `${blocked.size} item(s) need attention before export`),
+      el("p", { class: "muted small" }, "Nothing is skipped. Attach the missing file or enable the item, then build again."));
+    for (const [path, why] of blocked) {
+      const disabled = /disabled/i.test(why);
+      card.append(el("div", { class: "row" },
+        el("code", {}, path),
+        el("span", { class: "muted small" }, why),
+        disabled
+          ? el("button", { class: "button", type: "button", onclick: () => setEnabled(path, true, true) }, "Enable and rebuild")
+          : el("button", { class: "button", type: "button", onclick: () => { state.retryBuild = true; attachFor(path); } }, "Attach and rebuild")));
+    }
+    box.append(card);
+    for (const w of warnings) box.append(el("p", { class: "muted small" }, "warning: " + w));
+    return;
+  }
+
   const good = results.filter((r) => r.blob);
   if (!good.length) box.append(el("p", { class: "muted" }, "Nothing was produced."));
 
@@ -434,29 +489,16 @@ function renderResults(results, warnings) {
     }
     const url = URL.createObjectURL(r.blob);
     state.urls.push(url);
-    const skipped = r.skipped || [];
-    const card = el("div", { class: "result" },
+    box.append(el("div", { class: "result" },
       el("strong", {}, r.label),
-      el("p", { class: "muted small" }, `${r.written} entries written · ${skipped.length} skipped`),
+      el("p", { class: "muted small" }, `${r.written} entries written`),
       el("div", { class: "row" },
         el("a", { class: "button primary", href: url, download: r.name }, "Download " + r.name),
-        navigator.canShare && navigator.share ? el("button", { class: "button", onclick: () => shareOne(r) }, "Share") : null,
-      ),
-    );
-    if (skipped.length) {
-      const d = el("details", {}, el("summary", {}, `Why ${skipped.length} item(s) were skipped`));
-      for (const [path, why] of skipped.slice(0, 200)) {
-        d.append(el("p", { class: "small" }, el("code", {}, path), " — " + why));
-      }
-      if (skipped.length > 200) d.append(el("p", { class: "muted small" }, `…and ${skipped.length - 200} more`));
-      card.append(d);
-    }
-    box.append(card);
+        navigator.canShare && navigator.share ? el("button", { class: "button", onclick: () => shareOne(r) }, "Share") : null)));
   }
-
   if (good.length > 1) {
-    const bundleBtn = el("button", { class: "button", onclick: downloadBundle }, `Download all ${good.length} as one .zip`);
-    box.append(el("div", { class: "row" }, bundleBtn));
+    box.append(el("div", { class: "row" },
+      el("button", { class: "button", onclick: downloadBundle }, `Download all ${good.length} as one .zip`)));
   }
   for (const w of warnings) box.append(el("p", { class: "muted small" }, "warning: " + w));
 }
@@ -540,7 +582,10 @@ function bind() {
     state.embeds.set(originalPath(path), new Uint8Array(await f.arrayBuffer()));
     state.previewCache.delete(path);
     toast(`${f.name} embedded into ${path}`);
+    const retry = state.retryBuild;
+    state.retryBuild = false;
     await refresh();
+    if (retry) runExport();
   });
   $("need-cancel").addEventListener("click", () => $("need-settings").close());
   $("need-save").addEventListener("click", () => {
