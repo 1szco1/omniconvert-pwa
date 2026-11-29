@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>omniconvert</title>
+  <meta name="description" content="Convert Minecraft modpacks between launcher formats. Works offline once installed.">
+  <meta name="theme-color" content="#0f172a">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icons/icon-192.png" sizes="192x192" type="image/png">
+  <link rel="apple-touch-icon" href="./icons/icon-192.png">
+  <link rel="stylesheet" href="./app.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <img src="./icons/icon-192.png" alt="" width="30" height="30">
+      <h1>omniconvert</h1>
+    </div>
+    <span id="net" class="pill" data-state="on">online</span>
+  </header>
+
+  <main class="layout">
+    <section class="card">
+      <h2>1 · Packs</h2>
+      <p class="muted">Add one or more modpacks. They merge in the order you add them.</p>
+      <div id="drop" class="drop">
+        <p>Drop .zip, .mrpack or .skpack files here</p>
+        <div class="row">
+          <button id="pick-packs" class="button primary" type="button">Choose files</button>
+          <button id="pick-folder" class="button" type="button">Choose folder</button>
+        </div>
+      </div>
+      <input id="packs-input" type="file" accept=".zip,.mrpack,.skpack" multiple hidden>
+      <input id="folder-input" type="file" webkitdirectory directory multiple hidden>
+      <h3>Steps so far</h3>
+      <ol id="steps" class="steps"></ol>
+      <p id="steps-empty" class="muted small">Nothing added yet.</p>
+      <button id="start-over" class="button danger" type="button" disabled>Start over</button>
+    </section>
+
+    <section class="card">
+      <h2>2 · Add extras</h2>
+      <p class="muted">Add things on top of the packs. Nothing is removed.</p>
+      <label class="field">Put files in folder
+        <input id="extra-dest" type="text" value="mods/" autocomplete="off" inputmode="text">
+      </label>
+      <div class="row">
+        <button id="pick-extra" class="button" type="button">Choose files to add</button>
+      </div>
+      <input id="extra-input" type="file" multiple hidden>
+
+      <h3>Add by URL</h3>
+      <label class="field">Download URL
+        <input id="url-src" type="url" placeholder="https://…/file.jar" autocomplete="off">
+      </label>
+      <label class="field">Destination
+        <input id="url-dest" type="text" placeholder="mods/name.jar" autocomplete="off">
+      </label>
+      <button id="add-url" class="button" type="button">Add URL</button>
+
+      <h3>Add by CurseForge IDs</h3>
+      <div class="grid2">
+        <label class="field">Project ID<input id="cf-project" type="text" inputmode="numeric" autocomplete="off"></label>
+        <label class="field">File ID<input id="cf-file" type="text" inputmode="numeric" autocomplete="off"></label>
+      </div>
+      <label class="field">Destination
+        <input id="cf-dest" type="text" placeholder="mods/name.jar" autocomplete="off">
+      </label>
+      <button id="add-cf" class="button" type="button">Add CurseForge file</button>
+    </section>
+
+    <section class="card">
+      <h2>3 · Metadata</h2>
+      <p class="muted">Filled from the packs. Change anything you want.</p>
+      <label class="field">Name<input id="meta-name" type="text" autocomplete="off"></label>
+      <div class="grid2">
+        <label class="field">Pack version<input id="meta-version" type="text" autocomplete="off"></label>
+        <label class="field">Author<input id="meta-author" type="text" autocomplete="off"></label>
+      </div>
+      <div class="grid2">
+        <label class="field">Minecraft<input id="meta-mc" type="text" placeholder="1.20.1" autocomplete="off"></label>
+        <label class="field">Loader
+          <select id="meta-loader">
+            <option value="">(keep detected)</option>
+            <option value="fabric">Fabric</option>
+            <option value="forge">Forge</option>
+            <option value="quilt">Quilt</option>
+            <option value="neoforge">NeoForge</option>
+          </select>
+        </label>
+      </div>
+      <label class="field">Loader version<input id="meta-loader-version" type="text" autocomplete="off"></label>
+      <label class="check"><input id="prefer-last" type="checkbox"> When two packs add the same path, use the later one</label>
+    </section>
+
+    <section class="card">
+      <h2>4 · Settings</h2>
+      <p class="muted">Defaults saved on this device.</p>
+      <div class="grid2">
+        <label class="field">Default extra folder<input id="set-extra-dest" type="text" autocomplete="off"></label>
+        <label class="field">Default URL destination<input id="set-url-dest" type="text" autocomplete="off"></label>
+      </div>
+      <label class="field">Output name<input id="set-output" type="text" placeholder="omniconvert-pack" autocomplete="off"></label>
+      <label class="check"><input id="set-fetch" type="checkbox"> Fetch linked files by default</label>
+    </section>
+
+    <section class="card wide">
+      <h2>5 · Review and exclude</h2>
+      <p class="muted">Everything is included. Uncheck anything you don't want exported. Attach a file when a link is blocked.</p>
+      <div id="pack-preview" class="pack-preview" hidden></div>
+      <pre id="summary" class="summary">Nothing added yet.</pre>
+      <div id="notes"></div>
+      <div class="row">
+        <input id="filter" type="search" placeholder="Filter by path" autocomplete="off">
+        <span id="filter-count" class="muted small"></span>
+      </div>
+      <div class="row">
+        <input id="glob" type="text" placeholder="Glob to uncheck, e.g. mods/shader* or config/**" autocomplete="off">
+        <button id="apply-glob" class="button" type="button">Uncheck matches</button>
+        <button id="include-all" class="button" type="button">Include all</button>
+      </div>
+      <div id="items" class="items" role="list"></div>
+      <input id="attach-input" type="file" hidden>
+    </section>
+
+    <section class="card wide">
+      <h2>6 · Export</h2>
+      <div class="targets">
+        <div id="targets"></div>
+        <button id="select-all-targets" class="button" type="button">Select all formats</button>
+      </div>
+      <label class="check"><input id="fetch" type="checkbox"> Download URL-only files so they can be bundled (uses the network)</label>
+      <div class="row">
+        <button id="build" class="button primary" type="button" disabled>Build selected formats</button>
+      </div>
+      <div id="results" class="results"></div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <button id="install" class="button primary" type="button" hidden>Install app</button>
+    <p id="ios-hint" class="muted small" hidden>On iPhone or iPad: tap Share, then Add to Home Screen.</p>
+    <p class="muted small">Offline: <span id="cache-state">setting up…</span> · <span id="install-state">not installed</span></p>
+  </footer>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+  <dialog id="need-settings">
+    <h3>Settings needed</h3>
+    <div id="need-fields"></div>
+    <div class="row">
+      <button id="need-cancel" class="button" type="button">Cancel</button>
+      <button id="need-save" class="button primary" type="button">Save and continue</button>
+    </div>
+  </dialog>
+  <script src="./app.js" defer></script>
+</body>
+</html>
