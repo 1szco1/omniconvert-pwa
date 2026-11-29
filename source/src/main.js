@@ -298,7 +298,7 @@ async function fillPreviews(items) {
       state.previewUrls.set(it.path, url);
       node.prepend(el("img", { src: url, alt: "" }));
     }
-    const text = [p.name, p.description].filter(Boolean).join(" — ").slice(0, 160);
+    const text = [p.name, p.description].filter(Boolean).join(" - ").slice(0, 160);
     if (text) node.querySelector(".desc").textContent = text;
   }
 }

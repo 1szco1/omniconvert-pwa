@@ -1,7 +1,7 @@
 // omniconvert service worker.
 // First visit: caches the whole app shell. After that the app loads from the device
 // with no server at all. To ship an update, bump VERSION so devices fetch new files.
-const VERSION = "omniconvert-v1.0.2";
+const VERSION = "omniconvert-v1.0.3";
 const SHELL = [
   "./",
   "./index.html",
